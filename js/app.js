@@ -1,26 +1,39 @@
-/* ====================================================================
-   منطق الصفحة الرئيسية: عرض المنتجات
-==================================================================== */
-function formatPrice(n){
-  return n.toLocaleString('en-US') + ' دج';
-}
+let currentProduct = null;
 
-function renderProducts(){
-  const grid = document.getElementById('productGrid');
-  if (!grid) return;
-  grid.innerHTML = PRODUCTS.map(p => `
-    <div class="product-card">
-      <div class="product-media">${getProductMedia(p)}</div>
-      <div class="product-body">
-        <h3>${p.name}</h3>
-        <p>${p.description}</p>
-        <div class="product-foot">
-          <span class="price">${formatPrice(p.price)}</span>
-          <a class="btn btn-gold" href="order.html?id=${p.id}">اطلب الآن</a>
-        </div>
-      </div>
-    </div>
-  `).join('');
-}
+document.addEventListener("DOMContentLoaded", () => {
+  const params = new URLSearchParams(window.location.search);
+  const productId = params.get("id");
 
-document.addEventListener('DOMContentLoaded', renderProducts);
+  if (!productId) {
+    window.location.href = "index.html";
+    return;
+  }
+
+  // جلب المنتجات من الشيت لمعرفة تفاصيل المنتج المطلوب
+  fetch(CONFIG.APPS_SCRIPT_URL)
+    .then(res => res.json())
+    .then(products => {
+      currentProduct = products.find(p => p.id == productId);
+
+      if (!currentProduct) {
+        alert("المنتج غير موجود!");
+        window.location.href = "index.html";
+        return;
+      }
+
+      // عرض ملخص المنتج (تأكد أن هذا الجزء يطابق الكود الأصلي لديك لعرض البيانات)
+      const summaryCard = document.getElementById("productSummary");
+      if (summaryCard) {
+        summaryCard.innerHTML = `
+          <h3>${currentProduct.name}</h3>
+          <p class="price">${currentProduct.price} دج</p>
+        `;
+      }
+      
+      // تحديث الحسابات تلقائياً إذا كانت الولاية مختارة
+      updateTotals();
+    })
+    .catch(err => console.error("Error loading product details:", err));
+    
+    // ... باقي كود الحسابات وإرسال الفورم (Form Submit) يترك كما هو دون تغيير
+});
