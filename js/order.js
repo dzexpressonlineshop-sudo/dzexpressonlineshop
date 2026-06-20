@@ -1,242 +1,207 @@
-/* ====================================================================
-   منطق صفحة الطلب: اختيار الولاية، حساب التوصيل، إرسال الطلب
-==================================================================== */
+let currentProduct = null;
 
-function formatPrice(n){
-  return n.toLocaleString('en-US') + ' دج';
-}
-
-function getQueryParam(name){
+document.addEventListener("DOMContentLoaded", () => {
   const params = new URLSearchParams(window.location.search);
-  return params.get(name);
-}
+  const productId = params.get("id");
 
-function generateOrderId(){
-  const date = new Date();
-  const stamp = date.getFullYear().toString().slice(2) +
-                String(date.getMonth()+1).padStart(2,'0') +
-                String(date.getDate()).padStart(2,'0');
-  const rand = Math.floor(1000 + Math.random()*9000);
-  return `DZ-${stamp}-${rand}`;
-}
-
-let selectedProduct = null;
-let selectedWilaya = null;
-let selectedDeliveryType = null; // 'office' | 'home'
-let selectedDeliveryPrice = 0;
-
-function init(){
-  const id = getQueryParam('id');
-  selectedProduct = PRODUCTS.find(p => p.id === id) || PRODUCTS[0];
-
-  if (!selectedProduct){
-    document.getElementById('orderView').innerHTML = '<p>المنتج غير موجود.</p>';
+  if (!productId) {
+    window.location.href = "index.html";
     return;
   }
 
-  renderSummary();
-  fillWilayaSelect();
-  bindEvents();
-}
+  // 1. جلب بيانات المنتج من قوقل شيت باستعمال الـ id
+  fetch(CONFIG.APPS_SCRIPT_URL)
+    .then(res => res.json())
+    .then(products => {
+      // البحث عن المنتج المطابق
+      currentProduct = products.find(p => p.id == productId);
 
-function renderSummary(){
-  const el = document.getElementById('productSummary');
-  el.innerHTML = `
-    <div class="media">${getProductMedia(selectedProduct)}</div>
-    <div>
-      <h2>${selectedProduct.name}</h2>
-      <span class="price">${formatPrice(selectedProduct.price)}</span>
-    </div>
-  `;
-}
+      if (!currentProduct) {
+        alert("المنتج غير موجود!");
+        window.location.href = "index.html";
+        return;
+      }
 
-function fillWilayaSelect(){
-  const select = document.getElementById('custWilaya');
-  WILAYAS.forEach(w => {
-    const opt = document.createElement('option');
-    opt.value = w.code;
-    opt.textContent = `${String(w.code).padStart(2,'0')} - ${w.name}`;
-    select.appendChild(opt);
-  });
-}
+      // 2. عرض ملخص المنتج في صفحة الطلب
+      const summaryCard = document.getElementById("productSummary");
+      if (summaryCard) {
+        // التحقق من وجود صورة للمنتج أو وضع أيقونة افتراضية
+        const imageHtml = currentProduct.image 
+          ? `<img src="${currentProduct.image}" alt="${currentProduct.name}" class="summary-img">`
+          : `<div class="summary-img-placeholder"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path></svg></div>`;
 
-function bindEvents(){
-  document.getElementById('custWilaya').addEventListener('change', onWilayaChange);
-  document.getElementById('orderForm').addEventListener('submit', onSubmit);
-}
-
-function onWilayaChange(e){
-  const code = parseInt(e.target.value, 10);
-  selectedWilaya = WILAYAS.find(w => w.code === code) || null;
-  selectedDeliveryType = null;
-  selectedDeliveryPrice = 0;
-  renderDeliveryOptions();
-  updateTotals();
-}
-
-function renderDeliveryOptions(){
-  const area = document.getElementById('deliveryArea');
-
-  if (!selectedWilaya){
-    area.innerHTML = `<span class="hint">اختر الولاية أولاً ليظهر لك سعر التوصيل</span>`;
-    return;
-  }
-
-  if (selectedWilaya.office === null && selectedWilaya.home === null){
-    area.innerHTML = `<div class="delivery-unavailable">عذراً، التوصيل غير متوفر حالياً لولاية ${selectedWilaya.name}</div>`;
-    return;
-  }
-
-  let html = '<div class="delivery-options">';
-
-  if (selectedWilaya.office !== null){
-    html += `
-      <div class="delivery-card" data-type="office" data-price="${selectedWilaya.office}">
-        <div class="label">📦 توصيل للمكتب</div>
-        <div class="amount">${selectedWilaya.office === 0 ? 'مجاني' : formatPrice(selectedWilaya.office)}</div>
-      </div>`;
-  }
-  if (selectedWilaya.home !== null){
-    html += `
-      <div class="delivery-card" data-type="home" data-price="${selectedWilaya.home}">
-        <div class="label">🏠 توصيل لباب الدار</div>
-        <div class="amount">${formatPrice(selectedWilaya.home)}</div>
-      </div>`;
-  }
-  html += '</div>';
-  area.innerHTML = html;
-
-  area.querySelectorAll('.delivery-card').forEach(card => {
-    card.addEventListener('click', () => {
-      area.querySelectorAll('.delivery-card').forEach(c => c.classList.remove('selected'));
-      card.classList.add('selected');
-      selectedDeliveryType = card.dataset.type;
-      selectedDeliveryPrice = parseInt(card.dataset.price, 10);
+        summaryCard.innerHTML = `
+          <div class="summary-product-box">
+            ${imageHtml}
+            <div class="summary-details">
+              <h3>${currentProduct.name}</h3>
+              <p class="summary-desc">${currentProduct.description || ''}</p>
+              <p class="price">${currentProduct.price} دج</p>
+            </div>
+          </div>
+        `;
+      }
+      
+      // تحديث المجموع وحساب التوصيل
       updateTotals();
-      clearFieldError('fieldDelivery');
+    })
+    .catch(err => {
+      console.error("Error loading product:", err);
+      alert("حدث خطأ أثناء تحميل بيانات المنتج.");
     });
-  });
-}
 
-function updateTotals(){
-  const box = document.getElementById('totalBox');
-  if (!selectedWilaya || selectedDeliveryType === null){
-    box.style.display = 'none';
-    return;
-  }
-  box.style.display = 'flex';
-  const total = selectedProduct.price + selectedDeliveryPrice;
-  document.getElementById('totalProduct').textContent = formatPrice(selectedProduct.price);
-  document.getElementById('totalDelivery').textContent = selectedDeliveryPrice === 0 ? 'مجاني' : formatPrice(selectedDeliveryPrice);
-  document.getElementById('totalGrand').textContent = formatPrice(total);
-}
+  // الإعدادات الافتراضية للولايات والتوصيل
+  const wilayaSelect = document.getElementById("custWilaya");
+  const deliveryArea = document.getElementById("deliveryArea");
+  const totalBox = document.getElementById("totalBox");
+  const orderForm = document.getElementById("orderForm");
 
-function setFieldError(fieldId, hasError){
-  const field = document.getElementById(fieldId);
-  field.classList.toggle('invalid', hasError);
-}
-function clearFieldError(fieldId){
-  setFieldError(fieldId, false);
-}
-
-function validatePhone(phone){
-  const digits = phone.replace(/\s+/g,'');
-  return /^0[5-9][0-9]{8}$/.test(digits) || /^0[1-9][0-9]{7,8}$/.test(digits);
-}
-
-function validate(){
-  let valid = true;
-
-  const name = document.getElementById('custName').value.trim();
-  if (!name){
-    setFieldError('fieldName', true);
-    valid = false;
-  } else {
-    clearFieldError('fieldName');
+  // ملء قائمة الولايات من ملف wilayas.js
+  if (typeof wilayas !== 'undefined' && wilayaSelect) {
+    wilayas.forEach(w => {
+      const opt = document.createElement("option");
+      opt.value = w.id;
+      opt.textContent = `${w.id} - ${w.name}`;
+      wilayaSelect.appendChild(opt);
+    });
   }
 
-  const phone = document.getElementById('custPhone').value.trim();
-  if (!validatePhone(phone)){
-    setFieldError('fieldPhone', true);
-    valid = false;
-  } else {
-    clearFieldError('fieldPhone');
+  // عند تغيير الولاية
+  if (wilayaSelect) {
+    wilayaSelect.addEventListener("change", () => {
+      const wilayaId = wilayaSelect.value;
+      if (!wilayaId) {
+        deliveryArea.innerHTML = '<span class="hint">اختر الولاية أولاً ليظهر لك سعر التوصيل</span>';
+        totalBox.style.display = "none";
+        return;
+      }
+
+      const selectedWilaya = wilayas.find(w => w.id == wilayaId);
+      if (selectedWilaya) {
+        deliveryArea.innerHTML = `
+          <label class="delivery-option">
+            <input type="radio" name="deliveryType" value="home" checked>
+            <div class="opt-text">
+              <span class="opt-title">توصيل للمنزل (البيت)</span>
+              <span class="opt-price">${selectedWilaya.home_price} دج</span>
+            </div>
+          </label>
+          <label class="delivery-option">
+            <input type="radio" name="deliveryType" value="desk">
+            <div class="opt-text">
+              <span class="opt-title">توصيل لمكتب شركة التوصيل (Yalidine)</span>
+              <span class="opt-price">${selectedWilaya.desk_price} دج</span>
+            </div>
+          </label>
+        `;
+        totalBox.style.display = "block";
+        updateTotals();
+
+        // إعادة حساب المجموع عند تغيير خيار التوصيل
+        deliveryArea.querySelectorAll('input[name="deliveryType"]').forEach(radio => {
+          radio.addEventListener("change", updateTotals);
+        });
+      }
+    });
   }
 
-  if (!selectedWilaya){
-    setFieldError('fieldWilaya', true);
-    valid = false;
-  } else {
-    clearFieldError('fieldWilaya');
+  // دالة حساب المجموع الكلي
+  function updateTotals() {
+    if (!currentProduct) return;
+
+    const wilayaId = wilayaSelect.value;
+    if (!wilayaId) return;
+
+    const selectedWilaya = wilayas.find(w => w.id == wilayaId);
+    const deliveryType = document.querySelector('input[name="deliveryType"]:checked')?.value;
+
+    let deliveryPrice = 0;
+    if (selectedWilaya && deliveryType) {
+      deliveryPrice = deliveryType === "home" ? selectedWilaya.home_price : selectedWilaya.desk_price;
+    }
+
+    const productPrice = currentProduct.price;
+    const grandTotal = productPrice + deliveryPrice;
+
+    document.getElementById("totalProduct").textContent = `${productPrice} دج`;
+    document.getElementById("totalDelivery").textContent = `${deliveryPrice} دج`;
+    document.getElementById("totalGrand").textContent = `${grandTotal} دج`;
   }
 
-  if (selectedWilaya && (selectedWilaya.office === null && selectedWilaya.home === null)){
-    valid = false;
-  } else if (!selectedDeliveryType){
-    setFieldError('fieldDelivery', true);
-    valid = false;
-  } else {
-    clearFieldError('fieldDelivery');
+  // 3. إرسال الطلبية إلى قوقل شيت عند الضغط على "تأكيد الطلبية"
+  if (orderForm) {
+    orderForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      
+      // التحقق من المدخلات (Validation)
+      let isValid = true;
+      const nameInput = document.getElementById("custName");
+      const phoneInput = document.getElementById("custPhone");
+      
+      if (!nameInput.value.trim()) {
+        nameInput.parentElement.classList.add("has-error");
+        isValid = false;
+      } else {
+        nameInput.parentElement.classList.remove("has-error");
+      }
+
+      if (!phoneInput.value.trim() || phoneInput.value.trim().length < 9) {
+        phoneInput.parentElement.classList.add("has-error");
+        isValid = false;
+      } else {
+        phoneInput.parentElement.classList.remove("has-error");
+      }
+
+      if (!wilayaSelect.value) {
+        wilayaSelect.parentElement.classList.add("has-error");
+        isValid = false;
+      } else {
+        wilayaSelect.parentElement.classList.remove("has-error");
+      }
+
+      if (!isValid) return;
+
+      // تجهيز البيانات للإرسال
+      const selectedWilaya = wilayas.find(w => w.id == wilayaSelect.value);
+      const deliveryType = document.querySelector('input[name="deliveryType"]:checked')?.value;
+      const deliveryLabel = deliveryType === "home" ? "توصيل للبيت" : "توصيل للمكتب";
+      
+      const submitBtn = document.getElementById("submitBtn");
+      const submitLabel = document.getElementById("submitLabel");
+      const submitError = document.getElementById("submitError");
+
+      submitBtn.disabled = true;
+      submitLabel.textContent = "جاري إرسال الطلب...⏳";
+      submitError.classList.add("hidden");
+
+      const orderData = {
+        custName: nameInput.value.trim(),
+        custPhone: phoneInput.value.trim(),
+        custWilaya: `${selectedWilaya.id} - ${selectedWilaya.name} (${deliveryLabel})`,
+        productName: currentProduct.name,
+        totalGrand: document.getElementById("totalGrand").textContent.replace(" دج", "")
+      };
+
+      // إرسال البيانات عبر POST إلى Apps Script
+      fetch(CONFIG.APPS_SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        cache: "no-cache",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(orderData)
+      })
+      .then(() => {
+        // إظهار صفحة النجاح
+        document.getElementById("orderView").classList.add("hidden");
+        document.getElementById("successView").classList.remove("hidden");
+        document.getElementById("orderIdDisplay").textContent = "شكراً لثقتكم!";
+      })
+      .catch(err => {
+        console.error("Submit error:", err);
+        submitBtn.disabled = false;
+        submitLabel.textContent = "تأكيد الطلبية";
+        submitError.classList.remove("hidden");
+      });
+    });
   }
-
-  return valid;
-}
-
-function onSubmit(e){
-  e.preventDefault();
-  document.getElementById('submitError').classList.add('hidden');
-
-  if (!validate()) return;
-
-  const submitBtn = document.getElementById('submitBtn');
-  const submitLabel = document.getElementById('submitLabel');
-  submitBtn.disabled = true;
-  submitLabel.textContent = 'جاري إرسال الطلب...';
-
-  const orderId = generateOrderId();
-  const deliveryLabel = selectedDeliveryType === 'office' ? 'توصيل للمكتب' : 'توصيل لباب الدار';
-  const total = selectedProduct.price + selectedDeliveryPrice;
-
-  const payload = {
-    orderId: orderId,
-    date: new Date().toISOString(),
-    productName: selectedProduct.name,
-    productPrice: selectedProduct.price,
-    wilaya: selectedWilaya.name,
-    deliveryType: deliveryLabel,
-    deliveryPrice: selectedDeliveryPrice,
-    total: total,
-    customerName: document.getElementById('custName').value.trim(),
-    phone: document.getElementById('custPhone').value.trim()
-  };
-
-  if (!CONFIG.APPS_SCRIPT_URL){
-    // لم يتم ربط Google Sheet بعد — يعرض نجاح محلي فقط ليتمكن صاحب المتجر من تجربة الموقع
-    console.warn('CONFIG.APPS_SCRIPT_URL غير مهيأ. راجع README.md لربط الموقع بـ Google Sheet.');
-    showSuccess(orderId);
-    return;
-  }
-
-  fetch(CONFIG.APPS_SCRIPT_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload)
-  })
-  .then(() => {
-    showSuccess(orderId);
-  })
-  .catch(() => {
-    submitBtn.disabled = false;
-    submitLabel.textContent = 'تأكيد الطلبية';
-    document.getElementById('submitError').classList.remove('hidden');
-  });
-}
-
-function showSuccess(orderId){
-  document.getElementById('orderView').classList.add('hidden');
-  document.getElementById('successView').classList.remove('hidden');
-  document.getElementById('orderIdDisplay').textContent = 'رقم الطلب: ' + orderId;
-}
-
-document.addEventListener('DOMContentLoaded', init);
+});
